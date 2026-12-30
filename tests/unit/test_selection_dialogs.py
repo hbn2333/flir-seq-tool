@@ -244,17 +244,36 @@ def test_unapplied_temperature_limits_choices(fake_tk, answer, expected):
             executor.submit(SelectionDialogs().choose_color_draft_action, 'limits').result()
 
 
-def test_open_seq_uses_native_source_dialog_and_rejects_other_extensions(fake_tk, tmp_path):
+def test_open_sequence_uses_native_source_dialog_and_rejects_other_extensions(fake_tk, tmp_path):
     from flir_seq_tool.selection_dialogs import SelectionDialogs
     roots, calls, behavior, _, _ = fake_tk
     dialogs = SelectionDialogs()
     behavior.value = str(tmp_path / "source.SEQ")
     assert dialogs.choose_seq_open(tmp_path) == Path(behavior.value)
-    assert calls[0]["title"] == "Open SEQ"
-    assert calls[0]["filetypes"] == [("FLIR SEQ", "*.seq")]
+    assert calls[0]["title"] == "Open sequence"
+    assert ("FLIR SEQ", "*.seq") in calls[0]["filetypes"]
+    assert ("Cropped temperature sequence", "*.tseq") in calls[0]["filetypes"]
+    behavior.value = str(tmp_path / "cropped.TSEQ")
+    assert dialogs.choose_seq_open(tmp_path) == Path(behavior.value)
     behavior.value = ""
     assert dialogs.choose_seq_open(tmp_path) is None
     behavior.value = str(tmp_path / "setup.selection.json")
     with pytest.raises(ValueError, match="seq"):
         dialogs.choose_seq_open(tmp_path)
+    assert all(root.destroyed for root in roots)
+
+
+def test_temperature_sequence_save_as(fake_tk, tmp_path):
+    from flir_seq_tool.selection_dialogs import SelectionDialogs
+
+    roots, calls, behavior, _, _ = fake_tk
+    dialogs = SelectionDialogs()
+    behavior.value = str(tmp_path / "crop")
+    assert dialogs.choose_temperature_sequence_export(tmp_path, "suggested.tseq") == tmp_path / "crop.tseq"
+    assert calls[0]["filetypes"] == [("Cropped temperature sequence", "*.tseq")]
+    assert calls[0]["initialfile"] == "suggested.tseq"
+    assert calls[0]["confirmoverwrite"] is False
+    behavior.value = str(tmp_path / "CON.tseq")
+    with pytest.raises(ValueError, match="reserved"):
+        dialogs.choose_temperature_sequence_export(tmp_path, "suggested.tseq")
     assert all(root.destroyed for root in roots)

@@ -10,7 +10,7 @@ from .color_scale import ColorLimits, finite_extrema, limits_from_extrema
 from .color_scale_models import ColorScaleScope
 from .frame_transformer import FrameTransformer
 from .measurement_job import AnalysisCancelled, AnalysisProgress, validate_reader_identity
-from .reader import ScienceFileReader
+from .reader import open_temperature_reader
 from .selection import SourceIdentity, validate_source_identity
 from .transform import FrameTransform
 
@@ -78,7 +78,7 @@ class ColorScaleOutcome:
             raise ValueError("only complete outcomes can publish color limits")
 
 
-def run_color_scale(request, *, reader_factory=ScienceFileReader, cancel_event, progress) -> ColorScaleOutcome:
+def run_color_scale(request, *, reader_factory=open_temperature_reader, cancel_event, progress) -> ColorScaleOutcome:
     context = request.context
     total = context.source_end - context.source_start + 1
     completed = empty_frames = 0
@@ -132,7 +132,7 @@ def run_color_scale(request, *, reader_factory=ScienceFileReader, cancel_event, 
 
 
 class ColorScaleJob:
-    def __init__(self, request, *, reader_factory=ScienceFileReader):
+    def __init__(self, request, *, reader_factory=open_temperature_reader):
         self.request = request
         self.progress = AnalysisProgress()
         self._cancel = threading.Event()

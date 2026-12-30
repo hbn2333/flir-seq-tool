@@ -11,7 +11,7 @@ from .measurement_models import MeasurementSettings, Roi
 from .measurement_state import AnalysisKey
 from .measurement_stats import summarize
 from .measurement_store import ResultStore
-from .reader import ScienceFileReader
+from .reader import open_temperature_reader
 from .selection import SourceIdentity, validate_source_identity
 from .transform import FrameTransform
 
@@ -94,7 +94,7 @@ def validate_reader_identity(reader, path, expected):
     validate_source_identity(expected, actual)
 
 
-def run_analysis(request, *, reader_factory=ScienceFileReader, cancel_event, progress, temp_root=None):
+def run_analysis(request, *, reader_factory=open_temperature_reader, cancel_event, progress, temp_root=None):
     store = None
     current_source_frame = request.source_start
     total = request.source_end - request.source_start + 1
@@ -147,7 +147,7 @@ def run_analysis(request, *, reader_factory=ScienceFileReader, cancel_event, pro
 
 
 class AnalysisJob:
-    def __init__(self, request, *, reader_factory=ScienceFileReader, temp_root=None):
+    def __init__(self, request, *, reader_factory=open_temperature_reader, temp_root=None):
         self.request = request
         self.progress = AnalysisProgress()
         self._cancel = threading.Event()

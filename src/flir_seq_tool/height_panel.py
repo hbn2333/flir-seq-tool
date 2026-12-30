@@ -6,17 +6,18 @@ from threading import Event, Thread
 import textwrap
 
 import numpy as np
+from matplotlib.lines import Line2D
 from matplotlib.widgets import CheckButtons
 
 from .height_models import ZONE_KEYS, height_positions, row_profile, zone_statistics
 from .viewer_layout import label_above
 from .viewer_theme import (ThemedButton as Button, ThemedTextBox as TextBox, style_plot,
-                           COMPACT_BUTTON_FONT_SIZE, INPUT_FONT_SIZE, LABEL_FONT_SIZE)
+                           COMPACT_BUTTON_FONT_SIZE, INPUT_FONT_SIZE, LABEL_FONT_SIZE, MUTED)
 
 
-PROFILE_RECT = (.10, .25, .51, .19)
-TEMP_RECT = (.10, .355, .51, .085)
-DELTA_RECT = (.10, .25, .51, .065)
+PROFILE_RECT = (.09, .26, .405, .12)
+TEMP_RECT = (.09, .328, .39, .052)
+DELTA_RECT = (.09, .26, .39, .048)
 ZONE_STYLES = ('-', '--', ':')
 
 
@@ -109,31 +110,30 @@ class HeightPanel:
             self.widgets.append(widget)
             return widget
 
-        self.profile_button = button((.50, .482, .09, .026), 'Profile', lambda: self._view('height_view', 'profile'))
-        self.zones_button = button((.595, .482, .08, .026), 'Zones', lambda: self._view('height_view', 'zones'))
-        self.px_button = button((.68, .482, .04, .026), 'px', lambda: self._view('height_unit', 'px'))
-        self.mm_button = button((.725, .482, .04, .026), 'mm', lambda: self._view('height_unit', 'mm'))
-        self.bottom_button = button((.695, .415, .098, .023), 'Bottom hot', lambda: self._change(heated_edge='bottom'))
-        self.top_button = button((.798, .415, .072, .023), 'Top hot', lambda: self._change(heated_edge='top'))
-        self.clear_button = button((.875, .415, .077, .023), 'Clear mm', self._clear_calibration)
-        self.height_mm_box = self._box((.695, .370, .090, .023), 'ROI height mm', self._calibrate)
-        self.zones_check = CheckButtons(self._axes((.800, .365, .152, .031)), ['Enable zones'], [False])
-        self.zones_check.labels[0].set_fontsize(LABEL_FONT_SIZE)
+        self.profile_button = button((.50, .44, .09, .026), 'Profile', lambda: self._view('height_view', 'profile'))
+        self.zones_button = button((.595, .44, .08, .026), 'Zones', lambda: self._view('height_view', 'zones'))
+        self.px_button = button((.68, .44, .04, .026), 'px', lambda: self._view('height_unit', 'px'))
+        self.mm_button = button((.725, .44, .04, .026), 'mm', lambda: self._view('height_unit', 'mm'))
+        self.bottom_button = button((.705, .386, .098, .025), 'Bottom hot', lambda: self._change(heated_edge='bottom'))
+        self.top_button = button((.809, .386, .072, .025), 'Top hot', lambda: self._change(heated_edge='top'))
+        self.clear_button = button((.887, .386, .080, .025), 'Clear mm', self._clear_calibration)
+        self.height_mm_box = self._box((.705, .339, .127, .024), 'ROI height mm', self._calibrate)
+        self.zones_check = panel.checkbox(self._axes((.840, .339, .127, .024)), 'Enable zones')
         self.zones_check.on_clicked(self._toggle_zones)
         self.widgets.append(self.zones_check)
-        self.zone_name_boxes = tuple(self._box((.695 + i * .088, .320, .081, .022), name,
+        self.zone_name_boxes = tuple(self._box((.705 + i * .090, .292, .082, .024), name,
                                                 lambda text, i=i: self._name(i, text))
                                      for i, name in enumerate(('Low name', 'Middle name', 'High name')))
-        self.cut_boxes = tuple(self._box((.695 + i * .133, .275, .124, .022), name,
+        self.cut_boxes = tuple(self._box((.705 + i * .135, .245, .127, .024), name,
                                          lambda text: self._cuts())
                               for i, name in enumerate(('Low/middle (px)', 'Middle/high (px)')))
-        self.pair_a_button = button((.695, .235, .124, .022), 'A: Low', lambda: self._cycle_pair(0))
-        self.pair_b_button = button((.828, .235, .124, .022), 'B: High', lambda: self._cycle_pair(1))
+        self.pair_a_button = button((.705, .213, .127, .024), 'A: Low', lambda: self._cycle_pair(0))
+        self.pair_b_button = button((.840, .213, .127, .024), 'B: High', lambda: self._cycle_pair(1))
         self.expanded = (*self.zone_name_boxes, *self.cut_boxes, self.pair_a_button, self.pair_b_button)
         self.export_height_button = button((.24, .16, .30, .027), 'Export full height CSV (all ROIs)',
                                            lambda: self._export('height'), role='primary')
         self.export_zones_button = button((.56, .16, .19, .027), 'Export zones CSV', lambda: self._export('zones'))
-        self.note = self.figure.text(.10, .451, '', fontsize=8.5, va='center', parse_math=False)
+        self.note = self.figure.text(.09, .405, '', fontsize=8.5, va='center', color=MUTED, parse_math=False)
         self.sync()
 
     def _axes(self, rect):
@@ -287,8 +287,7 @@ class HeightPanel:
                           *zip(self.cut_boxes, (f'{q * roi.height * (config.mm_per_pixel if settings.height_unit == "mm" else 1):.12g}'
                                                 for q in config.cuts)))
                 for box, value in values:
-                    if box.text != value:
-                        box.set_val(value)
+                    box.sync_value(value)
                 if self.zones_check.get_status()[0] != config.zones_enabled:
                     self.zones_check.set_active(0)
                 for button, label, key in zip((self.pair_a_button, self.pair_b_button), ('A', 'B'), config.delta_pair):
@@ -342,12 +341,15 @@ class HeightPanel:
         ax.clear()
         ax.set_axis_on()
         uncalibrated = self.uncalibrated()
-        self.note.set_text(('mm unavailable: ' + ', '.join(uncalibrated))[:110] if uncalibrated else
-                           'Height from heated ROI edge; row centers; shared confirmed-range time origin')
+        self.note.set_text(self._short('mm unavailable: ' + ', '.join(uncalibrated), 60) if uncalibrated else
+                           'Height at row centers from the heated edge. Time starts at the confirmed range.')
         if zones:
             self._draw_zones(ax, delta_ax)
         elif frame is not None:
             self.cancel()
+            legend_lines = []
+            start = self.panel.page_index * self.panel.PAGE_SIZE
+            page = settings.rois[start:start + self.panel.PAGE_SIZE]
             for roi in settings.rois:
                 if not roi.checked:
                     continue
@@ -356,12 +358,18 @@ class HeightPanel:
                 px, mm = height_positions(roi.height, config)
                 z = mm if settings.height_unit == 'mm' and mm is not None else px
                 order = np.argsort(z)
-                ax.plot(z[order], profile.means_c[order], color=roi.color, label=self._short(roi.name, 26),
-                        marker='o' if roi.height == 1 else '.', markersize=3)
+                line, = ax.plot(z[order], profile.means_c[order], color=roi.color,
+                                label=self._short(' '.join(roi.name.split()), 12),
+                                marker='o' if roi.height == 1 else '.', markersize=3)
+                if roi in page:
+                    legend_lines.append(line)
             ax.set_xlabel(f'Height from heated edge ({settings.height_unit})', fontsize=9)
             ax.set_ylabel('Temperature (°C)', fontsize=9)
             if any(np.isfinite(line.get_ydata()).any() for line in ax.lines):
-                ax.legend(fontsize=8, loc='best')
+                handles = ax.lines if len(ax.lines) <= self.panel.PAGE_SIZE else legend_lines
+                if handles:
+                    ax.legend(handles=handles, fontsize=8, loc='center left', bbox_to_anchor=(1.03, .5),
+                              frameon=False, handlelength=1.6)
             elif ax.lines:
                 self._empty(ax, 'No finite temperatures in checked ROIs')
             else:
@@ -418,21 +426,34 @@ class HeightPanel:
             delta_ax.plot(points[:, 0], points[:, 1], color=roi.color,
                           label=f'{self._short(roi.name, 10)}: {self._short(names[0], 8)}−{self._short(names[1], 8)}',
                           marker='.', markersize=2)
-        ax.set_ylabel('Zone mean (°C)', fontsize=9)
+        ax.set_ylabel('Mean (°C)', fontsize=9)
         ax.tick_params(labelbottom=False)
         delta_ax.set_xlabel('Time from confirmed-range first timestamp (s)', fontsize=9)
         delta_ax.set_ylabel('A−B (°C)', fontsize=9)
+        # One key for line styles, one for ROI colors. Keeping both outside the
+        # plots leaves the short temperature traces entirely unobscured.
+        legend = dict(fontsize=8, loc='center left', bbox_to_anchor=(1.05, .5),
+                      frameon=False, borderpad=0, labelspacing=.05, handlelength=1.6)
         if any(np.isfinite(line.get_ydata()).any() for line in ax.lines):
-            ax.legend(fontsize=8, loc='best', ncol=2)
+            names = {config.zone_names for _, config, _ in rows}
+            labels = next(iter(names)) if len(names) == 1 else ('Low', 'Middle', 'High')
+            handles = [Line2D([], [], color=MUTED, linestyle=style, label=self._short(name, 16))
+                       for style, name in zip(ZONE_STYLES, labels)]
+            ax.legend(handles=handles, **legend)
         else:
             self._empty(ax, 'No finite temperatures in enabled zones')
         if any(np.isfinite(line.get_ydata()).any() for line in delta_ax.lines):
-            delta_ax.legend(fontsize=8, loc='best')
+            start = self.panel.page_index * self.panel.PAGE_SIZE
+            page = settings.rois[start:start + self.panel.PAGE_SIZE]
+            handles = [line for line, (roi, _, _) in zip(delta_ax.lines, rows)
+                       if len(rows) <= self.panel.PAGE_SIZE or roi in page]
+            if handles:
+                delta_ax.legend(handles=handles, **legend)
         else:
             self._empty(delta_ax, 'No finite zone mean differences A−B')
         if reduced or time_break:
-            self.note.set_text(('Bounded preview: extrema preserved; CSV contains every sample. ' if reduced else '') +
-                               ('Duplicate/backwards timestamps: connections broken.' if time_break else ''))
+            self.note.set_text(('Preview retains extrema. CSV includes every sample. ' if reduced else '') +
+                               ('Lines break at duplicate or decreasing timestamps.' if time_break else ''))
 
     def _request(self, key):
         self.cancel(wait=True)

@@ -256,12 +256,12 @@ def build_transform_editor(
             strict=True,
         )
     }
-    maximum_button = Button(action_axes[0], "Maximum")
+    maximum_button = Button(action_axes[0], "Maximum", icon="crop")
     for box in crop_boxes.values():
         label_above(box)
-    reset_button = Button(action_axes[1], "Reset")
-    cancel_button = Button(action_axes[2], "Cancel")
-    apply_button = Button(action_axes[3], "Apply", role="primary")
+    reset_button = Button(action_axes[1], "Reset", icon="reset")
+    cancel_button = Button(action_axes[2], "Cancel", icon="close")
+    apply_button = Button(action_axes[3], "Apply", role="primary", icon="check")
     details = {} if message_details is None else message_details
     status_text = BoundedMessage(figure, "editor_status", details, max_lines=1, fontsize=9)
     error_text = BoundedMessage(

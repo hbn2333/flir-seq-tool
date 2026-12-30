@@ -170,3 +170,17 @@ def test_reader_snapshots_factory_object_parameters(tmp_path: Path):
     assert parameters.atmosphere_temp_k == pytest.approx(293.15)
     assert parameters.relative_humidity == pytest.approx(0.5)
     assert parameters.atmospheric_transmission == pytest.approx(1.0)
+
+
+def test_open_temperature_reader_dispatches_by_extension(tmp_path, monkeypatch):
+    import sys
+    from flir_seq_tool.reader import open_temperature_reader
+
+    seq = create_seq(tmp_path, "native.SEQ")
+    assert isinstance(open_temperature_reader(seq), ScienceFileReader)
+    dispatched = []
+    monkeypatch.setitem(sys.modules, "flir_seq_tool.temperature_sequence",
+                        SimpleNamespace(TemperatureSequenceReader=dispatched.append))
+    cropped = tmp_path / "cropped.TSEQ"
+    open_temperature_reader(cropped)
+    assert dispatched == [cropped]

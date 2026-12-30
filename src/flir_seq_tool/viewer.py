@@ -13,7 +13,8 @@ from matplotlib.figure import Figure
 from matplotlib.image import AxesImage
 from matplotlib.text import Text
 from .viewer_theme import (ThemedButton as Button, ThemedRangeSlider as RangeSlider,
-    ThemedSlider as Slider, ThemedTextBox as TextBox, ViewerTheme, style_plot, MUTED, NAV_FONT_SIZE)
+    ThemedSlider as Slider, ThemedTextBox as TextBox, SourceLabel, ViewerTheme,
+    style_plot, MUTED, NAV_FONT_SIZE)
 
 from .color_scale import ColorLimits
 from .color_scale_state import ColorScaleState
@@ -38,7 +39,7 @@ from .measurement_job import AnalysisJob, AnalysisRequest
 from .height_job import HeightAnalysisJob
 from .height_export import HeightExportJob, build_height_snapshot
 from .measurement_export import AnalysisExportSnapshot, export_csv, export_png
-from .reader import ScienceFileReader
+from .reader import ScienceFileReader, open_temperature_reader
 from .selection import (
     DisplaySettings,
     SelectionDocument,
@@ -54,12 +55,17 @@ from .file_safety import TargetSnapshot
 from .export_bundle import sidecar_path, pending_path
 from .provenance import origin_fields
 from .timeline import TimelineState
+from .temperature_sequence import TEMPERATURE_SEQUENCE_SUFFIX, TemperatureSequenceReader
+from .temperature_sequence_export import (
+    TemperatureExportConfirmation, TemperatureSequenceExportJob, prepare_temperature_export,
+)
 from .transform import FrameTransform
 from .transform_editor import TransformDraft, TransformEditorUI, build_transform_editor
 from .viewer_layout import (BoundedMessage, NORMAL_RECTS, NAV_RECTS, MEASURE_IMAGE_RECT,
                             MEASURE_COLORBAR_RECT, MEASURE_CURRENT_RECT, MEASURE_RESULT_RECT,
                             MEASURE_CURVE_DELTA_RECT, label_above,
                             PROCESS_IMAGE_RECT, process_colorbar_locator,
+                            measure_image_locator, measure_colorbar_locator,
                             TEXT_POSITIONS, PROCESS_TEXT_POSITIONS)
 from .viewer_pages import PageCoordinator, PageGroup
 from .video_controller import VideoController
@@ -212,6 +218,8 @@ class ViewerSession:
         return self.color_scale.settings_for_selection(scale_scope)
 
     def _check_pending(self) -> None:
+        if isinstance(self.reader, TemperatureSequenceReader):
+            return
         marker = pending_path(Path(self.reader.path))
         if marker.exists() or marker.is_symlink():
             raise RuntimeError(f"unresolved export pending marker; view configuration blocked: {marker}")
@@ -220,19 +228,31 @@ class ViewerSession:
         self, *, initial_frame: int | None = None,
         vmin: float | None = None, vmax: float | None = None,
     ) -> tuple[int, tuple[str, ...]]:
-        """Restore only the source's sibling sidecar, before the first frame read."""
+        """Restore embedded settings or the native SEQ's sibling configuration."""
         limits = _explicit_color_limits(vmin, vmax)
         if initial_frame is not None and not 0 <= initial_frame < self.reader.num_frames:
             raise IndexError(f"frame index out of range: {initial_frame}")
-        config = sidecar_path(Path(self.reader.path))
         notices: list[str] = []
-        try:
-            self._check_pending()
-            if config.exists():
-                self.load_selection(config)
-                notices.append(f"Restored view configuration: {config}")
-        except (OSError, ValueError, RuntimeError) as exc:
-            notices.append(f"View configuration not restored: {config}\n{exc}")
+        if isinstance(self.reader, TemperatureSequenceReader):
+            parent = self.reader.export_document
+            source = self.source_identity()
+            document = build_selection_document(
+                source=source, source_start_frame=0, source_end_frame=source.num_frames - 1,
+                start_timestamp=source.first_timestamp, end_timestamp=source.last_timestamp,
+                display=replace(parent.display, auto_scope=None), measurement=parent.measurement,
+                provenance=(SourceLink(parent.source, parent.selection.source_start_frame,
+                                       source.num_frames, transform=parent.transform), *parent.provenance),
+            )
+            self.apply_selection_document(document, path=Path(self.reader.path))
+        else:
+            config = sidecar_path(Path(self.reader.path))
+            try:
+                self._check_pending()
+                if config.exists():
+                    self.load_selection(config)
+                    notices.append(f"Restored view configuration: {config}")
+            except (OSError, ValueError, RuntimeError) as exc:
+                notices.append(f"View configuration not restored: {config}\n{exc}")
         if limits is not None:
             if self.selection_path is not None and limits != self.color_limits:
                 self.selection_dirty = True
@@ -541,7 +561,7 @@ class ViewerSession:
 
 @dataclass
 class ViewerExportState:
-    confirmation: ExportConfirmation | None = None
+    confirmation: ExportConfirmation | TemperatureExportConfirmation | None = None
     job: Any | None = None
     timer: Any | None = None
 
@@ -586,6 +606,7 @@ class ViewerUI:
     normal_control_axes: tuple[Axes, ...]
     mode_state: ViewerModeState
     export_button: Button
+    temperature_export_button: Button
     cancel_button: Button
     export_text: Text
     progress_text: Text
@@ -635,7 +656,10 @@ def launch_viewer(
     vmax: float | None = None,
 ) -> None:
     from .viewer_window import ViewerWindow
-    window = ViewerWindow(reader_factory=ScienceFileReader, builder=build_viewer)
+    window = ViewerWindow(
+        reader_factory=lambda path: open_temperature_reader(path, seq_reader_factory=ScienceFileReader),
+        builder=build_viewer,
+    )
     try:
         window.start(path, initial_frame=initial_frame, vmin=vmin, vmax=vmax)
         plt.show()
@@ -657,6 +681,7 @@ def build_viewer(
     on_window_close: Callable | None = None,
     height_job_factory: Callable = HeightAnalysisJob,
     height_export_job_factory: Callable = HeightExportJob,
+    temperature_export_job_factory: Callable = TemperatureSequenceExportJob,
     color_job_factory: Callable | None = None,
     defer_color_scan: bool = False,
 ) -> ViewerUI:
@@ -672,6 +697,7 @@ def build_viewer(
                              on_window_close=on_window_close, resources=resources,
                              height_job_factory=height_job_factory,
                              height_export_job_factory=height_export_job_factory,
+                             temperature_export_job_factory=temperature_export_job_factory,
                              color_job_factory=color_job_factory, defer_color_scan=defer_color_scan)
     except BaseException:
         resources.dispose()
@@ -683,7 +709,8 @@ def build_viewer(
 def _build_viewer(session, initial_frame, clips_root, export_job_factory, dialogs,
                   analysis_job_factory, video_job_factory, *, figure,
                   on_open_seq, can_open_seq, on_window_close, resources,
-                  height_job_factory, height_export_job_factory, color_job_factory, defer_color_scan) -> ViewerUI:
+                  height_job_factory, height_export_job_factory, temperature_export_job_factory,
+                  color_job_factory, defer_color_scan) -> ViewerUI:
     frame = session.frame_at_local(initial_frame)
     current_frame = frame
     preview_colormap_active = False
@@ -712,10 +739,10 @@ def _build_viewer(session, initial_frame, clips_root, export_job_factory, dialog
     colorbar.set_label("Temperature (°C)")
     process_image_rect = axes.get_position(original=True).frozen()
     process_colorbar_rect = colorbar.ax.get_position(original=True).frozen()
-    process_button = Button(figure.add_axes(NAV_RECTS["process"]), "Process")
-    measure_button = Button(figure.add_axes(NAV_RECTS["measure"]), "Measure")
-    open_button = Button(figure.add_axes(NAV_RECTS["open"]), "Open SEQ")
-    page_title = figure.text(.39, .972, "", fontsize=9, va="center", parse_math=False)
+    process_button = Button(figure.add_axes(NAV_RECTS["process"]), "Process", role="nav")
+    measure_button = Button(figure.add_axes(NAV_RECTS["measure"]), "Measure", role="nav")
+    open_button = Button(figure.add_axes(NAV_RECTS["open"]), "Open sequence", role="open", icon="open")
+    page_title = SourceLabel(figure)
     measure_placeholder = figure.add_axes(MEASURE_RESULT_RECT)
     measure_delta_axes = figure.add_axes(MEASURE_CURVE_DELTA_RECT)
     measure_delta_axes.set_visible(False)
@@ -742,6 +769,7 @@ def _build_viewer(session, initial_frame, clips_root, export_job_factory, dialog
     save_axes = figure.add_axes(NORMAL_RECTS["save"])
     load_axes = figure.add_axes(NORMAL_RECTS["load"])
     edit_transform_axes = figure.add_axes(NORMAL_RECTS["edit"])
+    temperature_export_axes = figure.add_axes(NORMAL_RECTS["temperature_export"])
     export_axes = figure.add_axes(NORMAL_RECTS["export"])
     video_axes = figure.add_axes(NORMAL_RECTS["video"])
     cancel_axes = figure.add_axes(NORMAL_RECTS["cancel"])
@@ -765,7 +793,7 @@ def _build_viewer(session, initial_frame, clips_root, export_job_factory, dialog
         valfmt="%0.0f",
     )
     start_box = TextBox(start_axes, "Start frame", initial="0")
-    current_frame_box = TextBox(figure.add_axes((.635, .535, .055, .025)), "Frame", initial=str(initial_frame))
+    current_frame_box = TextBox(figure.add_axes((.60, .523, .065, .030)), "Frame", initial=str(initial_frame))
     label_above(current_frame_box)
     current_frame_box.label.set_fontsize(9)
     current_frame_box.text_disp.set_clip_on(True)
@@ -777,28 +805,29 @@ def _build_viewer(session, initial_frame, clips_root, export_job_factory, dialog
     )
     label_above(start_box)
     label_above(end_box)
-    confirm_button = Button(confirm_axes, "Confirm range", role="primary")
-    reset_button = Button(reset_axes, "Reset full")
-    save_button = Button(save_axes, "Save selection")
-    load_button = Button(load_axes, "Load selection")
-    edit_transform_button = Button(edit_transform_axes, "Edit transform")
-    export_button = Button(export_axes, "Export sub-SEQ")
-    video_button = Button(video_axes, "Export MP4")
-    cancel_button = Button(cancel_axes, "Cancel export")
+    confirm_button = Button(confirm_axes, "Confirm range", role="primary", icon="check")
+    reset_button = Button(reset_axes, "Reset full", icon="reset")
+    save_button = Button(save_axes, "Save selection", icon="save")
+    load_button = Button(load_axes, "Load selection", icon="open")
+    edit_transform_button = Button(edit_transform_axes, "Edit transform", icon="crop")
+    temperature_export_button = Button(temperature_export_axes, "Export cropped data", icon="grid")
+    export_button = Button(export_axes, "Export sub-SEQ", icon="layers")
+    video_button = Button(video_axes, "Export MP4", icon="video")
+    cancel_button = Button(cancel_axes, "Cancel export", icon="close")
     cancel_button.set_active(False)
     resources.add_widgets(slider, range_slider, start_box, end_box, current_frame_box,
                           confirm_button, reset_button, save_button, load_button,
-                          edit_transform_button, export_button, video_button, cancel_button,
+                          edit_transform_button, temperature_export_button, export_button, video_button, cancel_button,
                           open_button, process_button, measure_button)
     message_details: dict[str, str] = {}
-    export_text = BoundedMessage(figure, "export", message_details, max_lines=5, fontsize=7.5)
+    export_text = BoundedMessage(figure, "export", message_details, max_lines=5, fontsize=8)
     progress_text = BoundedMessage(figure, "progress", message_details, max_lines=1)
     transform_status_text = BoundedMessage(figure, "transform", message_details, max_lines=1)
-    status_text = BoundedMessage(figure, "timeline", message_details, max_lines=2)
+    status_text = BoundedMessage(figure, "timeline", message_details, max_lines=2, color=MUTED)
     error_text = BoundedMessage(figure, "message", message_details, max_lines=2, color="crimson")
     size_warning_text = figure.text(
-        0.5, 0.945, "Enlarge window to at least 1000 x 800 logical pixels",
-        ha="center", va="top", fontsize=9, color="crimson", visible=False,
+        .445, .968, "Recommended window size  1000 x 800 or larger",
+        ha="left", va="center", fontsize=8.5, color="#ffd081", visible=False,
     )
     details_notice = figure.text(0.08, 0.080, "", fontsize=7, va="top")
     export_state = ViewerExportState()
@@ -818,6 +847,7 @@ def _build_viewer(session, initial_frame, clips_root, export_job_factory, dialog
         save_axes,
         load_axes,
         edit_transform_axes,
+        temperature_export_axes,
         export_axes,
         video_axes,
         cancel_axes,
@@ -864,6 +894,7 @@ def _build_viewer(session, initial_frame, clips_root, export_job_factory, dialog
         )
 
     def refresh_status(current_frame: TemperatureFrame) -> None:
+        theme.update_selection(session.applied_transform, *session.timeline.pending_range)
         start_time, end_time = session.work_timestamps()
         relative_s = (current_frame.timestamp - start_time).total_seconds()
         origin = origin_fields(session.provenance, current_frame.frame_index)
@@ -1158,13 +1189,19 @@ def _build_viewer(session, initial_frame, clips_root, export_job_factory, dialog
         finally:
             color_controller.resume("load")
 
+    def clear_export_confirmation() -> None:
+        cropped = isinstance(export_state.confirmation, TemperatureExportConfirmation)
+        button = temperature_export_button if cropped else export_button
+        label = "Export cropped data" if cropped else "Export sub-SEQ"
+        export_state.confirmation = None
+        button.label.set_text(label)
+        button.role = "default"
+        button.refresh_style()
+
     def invalidate_export_confirmation() -> None:
         if export_state.confirmation is None:
             return
-        export_state.confirmation = None
-        export_button.label.set_text("Export sub-SEQ")
-        export_button.role = "default"
-        export_button.refresh_style()
+        clear_export_confirmation()
         export_text.set_text("Export confirmation invalidated; review and click again.")
         pages.refresh()
         figure.canvas.draw_idle()
@@ -1176,7 +1213,7 @@ def _build_viewer(session, initial_frame, clips_root, export_job_factory, dialog
         # stop Matplotlib widgets from grabbing mouse input in the other mode.
         for control in (
             start_box, end_box, confirm_button, reset_button, save_button,
-            load_button, edit_transform_button, export_button, video_button,
+            load_button, edit_transform_button, temperature_export_button, export_button, video_button,
         ):
             control.set_active(visible)
         range_slider.set_active(visible and session.timeline.local_num_frames > 1)
@@ -1264,6 +1301,7 @@ def _build_viewer(session, initial_frame, clips_root, export_job_factory, dialog
         load_button.set_active(active)
         edit_transform_button.set_active(active)
         export_button.set_active(active)
+        temperature_export_button.set_active(active)
         cancel_button.set_active(not active)
         color_controller.set_heavy_busy(not active)
         pages.set_busy(None if active else "native_export")
@@ -1279,8 +1317,10 @@ def _build_viewer(session, initial_frame, clips_root, export_job_factory, dialog
             ),
         )
 
-    def on_export(_event: Any) -> None:
+    def on_export(_event: Any, *, cropped: bool = False) -> None:
         if color_controller.blocks_heavy_tasks:
+            return
+        if not cropped and isinstance(session.reader, TemperatureSequenceReader):
             return
         if mode_state.editing_transform:
             set_error("Cannot export while editing transform")
@@ -1289,18 +1329,26 @@ def _build_viewer(session, initial_frame, clips_root, export_job_factory, dialog
             return
         if export_state.job is not None and export_state.job.is_alive():
             return
+        if (export_state.confirmation is not None
+                and cropped != isinstance(export_state.confirmation, TemperatureExportConfirmation)):
+            invalidate_export_confirmation()
+        button = temperature_export_button if cropped else export_button
         try:
             if export_state.confirmation is None:
-                source_start = session.timeline.source_frame_at(session.timeline.pending_start)
-                source_end = session.timeline.source_frame_at(session.timeline.pending_end)
-                suggested = f"{Path(session.reader.path).stem}-{source_start}-{source_end}.seq"
-                target = dialogs.choose_seq_export(Path(clips_root), suggested)
+                source_start, source_end = session.selection_source_range("process")
+                suffix = TEMPERATURE_SEQUENCE_SUFFIX if cropped else ".seq"
+                suggested = f"{Path(session.reader.path).stem}-{source_start}-{source_end}{suffix}"
+                choose_export = dialogs.choose_temperature_sequence_export if cropped else dialogs.choose_seq_export
+                target = choose_export(Path(clips_root), suggested)
                 if target is None:
                     return
                 target = Path(target).absolute()
             else:
                 target = export_state.confirmation.request.target_path
-            confirmation = current_confirmation(target)
+            if cropped:
+                confirmation = prepare_temperature_export(session.reader.path, target, session.selection_document())
+            else:
+                confirmation = current_confirmation(target)
         except (OSError, ValueError, RuntimeError) as exc:
             invalidate_export_confirmation()
             set_error(f"Export preflight failed: {exc}")
@@ -1308,9 +1356,9 @@ def _build_viewer(session, initial_frame, clips_root, export_job_factory, dialog
 
         if export_state.confirmation is None:
             export_state.confirmation = confirmation
-            export_button.label.set_text("Confirm export")
-            export_button.role = "primary"
-            export_button.refresh_style()
+            button.label.set_text("Confirm export")
+            button.role = "primary"
+            button.refresh_style()
             export_text.set_text(confirmation.summary)
             progress_text.set_text("")
             set_error()
@@ -1323,13 +1371,11 @@ def _build_viewer(session, initial_frame, clips_root, export_job_factory, dialog
             set_error("Export selection changed; confirm the updated summary.")
             return
 
-        export_state.confirmation = None
-        export_button.label.set_text("Export sub-SEQ")
-        export_button.role = "default"
-        export_button.refresh_style()
+        clear_export_confirmation()
         set_export_controls_active(False)
         try:
-            job = export_job_factory(confirmation.request)
+            job_factory = temperature_export_job_factory if cropped else export_job_factory
+            job = job_factory(confirmation.request)
             export_state.job = job
             job.start()
         except Exception as exc:
@@ -1354,9 +1400,9 @@ def _build_viewer(session, initial_frame, clips_root, export_job_factory, dialog
         if job is None or not job.is_alive():
             return
         if job.cancel() is False:
-            export_text.set_text("Finalizing paired files; cancellation is no longer available.")
+            export_text.set_text("Finalizing export; cancellation is no longer available.")
         else:
-            export_text.set_text("Cancellation requested; waiting for FileSDK to stop.")
+            export_text.set_text("Cancellation requested; waiting for export to stop.")
         figure.canvas.draw_idle()
 
     def poll_export() -> None:
@@ -1535,7 +1581,9 @@ def _build_viewer(session, initial_frame, clips_root, export_job_factory, dialog
 
     def on_resize(_event: Any) -> None:
         width, height = figure.get_size_inches()
-        size_warning_text.set_visible(width < 10 or height < 8)
+        small = width < 10 or height < 6.5
+        size_warning_text.set_visible(small)
+        page_title.set_visible(not small)
         figure.canvas.draw_idle()
 
     def on_key(event: Any) -> None:
@@ -1732,11 +1780,13 @@ def _build_viewer(session, initial_frame, clips_root, export_job_factory, dialog
 
     process_widgets = (range_slider, start_box, end_box, confirm_button, reset_button,
                        save_button, load_button, edit_transform_button,
-                       export_button, video_button, cancel_button)
+                       temperature_export_button, export_button, video_button, cancel_button)
     def process_availability(widget) -> bool:
         if mode_state.editing_transform:
             return False
-        if widget in (export_button, video_button) and color_controller.blocks_heavy_tasks:
+        if widget is export_button and isinstance(session.reader, TemperatureSequenceReader):
+            return False
+        if widget in (temperature_export_button, export_button, video_button) and color_controller.blocks_heavy_tasks:
             return False
         if widget is range_slider:
             return session.timeline.local_num_frames > 1
@@ -1801,14 +1851,21 @@ def _build_viewer(session, initial_frame, clips_root, export_job_factory, dialog
                              on_visibility=measure_panel.set_visible),
     }, editing_transform=lambda: mode_state.editing_transform, on_error=set_error)
 
+    styled_page = None
+
     def refresh_page(page: str) -> None:
+        nonlocal styled_page
         measure = page == "measure"
+        if styled_page != page:
+            style_plot(axes, dark=not measure)
+            style_plot(colorbar.ax, dark=not measure)
+            styled_page = page
         for text in (transform_status_text, status_text, error_text, progress_text, export_text):
             text.set_position((TEXT_POSITIONS if measure else PROCESS_TEXT_POSITIONS)[text.key])
             text.right_edge = .95 if measure else (.72 if text.key in ("transform", "timeline") else .97)
         transform_editor.status_text.right_edge = .97
         transform_editor.error_text.right_edge = .97
-        details_notice.set_position((.15, .016) if measure else (.08, .080))
+        details_notice.set_position((.15, .016) if measure else (.770, .028))
         _set_frame_title(axes, current_frame, session.reader.num_frames,
                          session.timeline.current_local_frame, session.timeline.local_num_frames,
                          multiline=not measure)
@@ -1825,13 +1882,13 @@ def _build_viewer(session, initial_frame, clips_root, export_job_factory, dialog
             message_details["ROIs"] = "\n".join(f"{roi.id}: {roi.name}" for roi in session.measurement.settings.rois)
             measure_panel.resampled = session.applied_transform.rotation.angle_deg % 90 != 0
             measure_panel.refresh_frame(current_frame)
+        axes.set_axes_locator(measure_image_locator if measure else None)
         axes.set_position(MEASURE_IMAGE_RECT if measure else process_image_rect)
         axes.set_anchor((1, .5) if measure else "C")
-        colorbar.ax.set_axes_locator(None if measure else process_colorbar_locator(axes))
+        colorbar.ax.set_axes_locator(measure_colorbar_locator(axes) if measure else process_colorbar_locator(axes))
         colorbar.ax.set_position(MEASURE_COLORBAR_RECT if measure else process_colorbar_rect)
         slider.ax.set_position(MEASURE_CURRENT_RECT if measure else NORMAL_RECTS["current"])
         slider.valtext.set_visible(not measure)
-        axes.title.set_fontsize(9 if measure else 12)
         slider.set_active(pages.busy is None and session.timeline.local_num_frames > 1)
         slider.ax.set_visible(session.timeline.local_num_frames > 1 or mode_state.editing_transform)
         range_slider.ax.set_visible(not measure and not mode_state.editing_transform
@@ -1849,7 +1906,8 @@ def _build_viewer(session, initial_frame, clips_root, export_job_factory, dialog
         process_button.set_selected(not measure)
         measure_button.set_selected(measure)
         source_name = Path(getattr(session.reader, "path", "SEQ")).name
-        page_title.set_text(f"{source_name[:38]} | work {session.timeline.source_start}–{session.timeline.source_end}")
+        page_title.name = source_name
+        page_title.range = f"    /    Frames {session.timeline.source_start}–{session.timeline.source_end}"
         if measure and session.selection_source_range("process") != session.measure_source_range():
             set_error("Using confirmed range; the Process candidate range is not applied", error=False)
     pages.on_refresh = refresh_page
@@ -1909,6 +1967,7 @@ def _build_viewer(session, initial_frame, clips_root, export_job_factory, dialog
     save_button.on_clicked(on_save)
     load_button.on_clicked(on_load)
     edit_transform_button.on_clicked(on_edit_transform)
+    temperature_export_button.on_clicked(lambda event: on_export(event, cropped=True))
     export_button.on_clicked(on_export)
     cancel_button.on_clicked(on_cancel)
     figure.canvas.mpl_connect("close_event", on_close)
@@ -1923,12 +1982,11 @@ def _build_viewer(session, initial_frame, clips_root, export_job_factory, dialog
     height_export_state.timer = figure.canvas.new_timer(interval=100)
     resources.add_timer(height_export_state.timer)
     height_export_state.timer.add_callback(poll_height_export)
-    theme.style_figure_text(figure)
-    page_title.set_color(MUTED)
-    style_plot(axes)
-    style_plot(colorbar.ax)
     process_button.label.set_fontsize(NAV_FONT_SIZE)
     measure_button.label.set_fontsize(NAV_FONT_SIZE)
+    theme.style_figure_text(figure, plots=(axes, colorbar.ax, measure_placeholder, measure_delta_axes),
+                            sliders=(slider, range_slider, transform_editor.angle_slider),
+                            export_message=export_text)
     sync_all_controls()
     show_local(initial_frame)
 
@@ -1981,6 +2039,7 @@ def _build_viewer(session, initial_frame, clips_root, export_job_factory, dialog
         normal_control_axes=normal_control_axes,
         mode_state=mode_state,
         export_button=export_button,
+        temperature_export_button=temperature_export_button,
         cancel_button=cancel_button,
         export_text=export_text,
         progress_text=progress_text,
@@ -2020,7 +2079,7 @@ def _set_frame_title(
     *, multiline: bool = False,
 ) -> None:
     separator = "\n" if multiline else " | "
-    axes.set_title(
+    axes.title.set_text(
         f"Local frame {local_frame}/{local_num_frames - 1} | "
         f"Source frame {frame.frame_index}/{source_num_frames - 1}{separator}"
         f"{frame.timestamp.isoformat()}"

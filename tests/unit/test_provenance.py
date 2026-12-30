@@ -57,3 +57,41 @@ def test_invalid_payload_and_noninteger_frame_rejected():
     for frame in (True, -1, 1.5):
         with pytest.raises(ValueError):
             origin_fields((), frame)
+
+
+def test_cropped_sequence_preserves_recorded_transform_and_origin():
+    from flir_seq_tool.provenance import SourceLink, origin_fields
+    from flir_seq_tool.selection import DisplaySettings, SelectionDocument, build_selection_document
+    from flir_seq_tool.transform import CropRect, FrameTransform
+
+    parent = identity('parent.seq', 10)
+    ancestor = identity('ancestor.seq', 100)
+    child = replace(identity('child.tseq', 3), width=12, height=8,
+                    first_timestamp=parent.first_timestamp + timedelta(seconds=2),
+                    last_timestamp=parent.first_timestamp + timedelta(seconds=4))
+    transform = replace(FrameTransform.identity(20, 12), crop=CropRect(3, 2, 12, 8))
+    links = (SourceLink(parent, 2, 3, transform=transform), SourceLink(ancestor, 40, 10))
+    document = build_selection_document(
+        source=child, source_start_frame=0, source_end_frame=2,
+        start_timestamp=child.first_timestamp, end_timestamp=child.last_timestamp,
+        display=DisplaySettings('inferno', 20, 40), provenance=links,
+    )
+    payload = document.to_dict()
+    assert 'transform' in payload['provenance'][0]
+    assert 'transform' not in payload['provenance'][1]
+    restored = SelectionDocument.from_dict(payload)
+    assert restored == document
+    assert origin_fields(restored.provenance, 1)['origin_frame'] == 43
+
+
+def test_cropped_link_rejects_mismatched_transform_dimensions():
+    from flir_seq_tool.provenance import SourceLink, validate_provenance
+    from flir_seq_tool.transform import CropRect, FrameTransform
+
+    parent = identity('parent.seq', 10)
+    child = replace(identity('child.tseq', 3), width=12, height=8)
+    transform = replace(FrameTransform.identity(20, 12), crop=CropRect(3, 2, 12, 8))
+    with pytest.raises(ValueError, match='dimensions'):
+        SourceLink(replace(parent, width=21), 2, 3, transform=transform)
+    with pytest.raises(ValueError, match='dimensions'):
+        validate_provenance(replace(child, width=13), (SourceLink(parent, 2, 3, transform=transform),))

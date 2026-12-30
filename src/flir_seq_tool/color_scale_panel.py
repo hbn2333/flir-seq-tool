@@ -1,6 +1,6 @@
 """Shared Matplotlib scale controls, independent of viewer and worker timers."""
 
-from .viewer_layout import BoundedMessage, COLOR_SCALE_RECTS, label_above
+from .viewer_layout import BoundedMessage, COLOR_SCALE_RECTS
 from .viewer_theme import MUTED, ThemedButton, ThemedTextBox, style_text
 
 
@@ -54,7 +54,7 @@ class ColorScalePanel:
         self.min_box = ScaleTextBox(axes['minimum'], 'Min (°C)')
         self.max_box = ScaleTextBox(axes['maximum'], 'Max (°C)')
         for box in (self.min_box, self.max_box):
-            label_above(box)
+            box.label.set_x(-.05)
             self._connections.append((box, box.on_text_change(self._edit_bounds)))
             self._connections.append((box, box.on_submit(self._submitted)))
         self.fixed_button = ThemedButton(axes['fixed'], 'Fixed')
@@ -74,7 +74,7 @@ class ColorScalePanel:
             self._connections.append((button, button.on_clicked(callback)))
         self.message_details = {} if message_details is None else message_details
         self.status_text = BoundedMessage(figure, 'color_scale', self.message_details,
-                                          max_lines=2, color=MUTED)
+                                          max_lines=1, color=MUTED)
         style_text(self.status_text)
         self.sync()
 
@@ -178,7 +178,13 @@ class ColorScalePanel:
                 if not capturing and box.text != value:
                     box.text_disp.set_text(value)
                     box.reset_viewport()
-            status = snapshot.status.replace('_', ' ')
+            status = {
+                'manual': 'Manual limits',
+                'auto_ready': 'Automatic limits for the confirmed range',
+                'per_frame': 'Limits follow the current frame',
+                'temporary': 'Temporary limits',
+                'preview': 'Transform preview',
+            }[snapshot.status]
             if self._error:
                 status = self._error
             elif self.controller.error:

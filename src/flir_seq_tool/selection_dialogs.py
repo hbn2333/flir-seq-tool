@@ -3,6 +3,13 @@
 from pathlib import Path
 import threading
 
+from .sequence_paths import (
+    SEQUENCE_FILETYPES,
+    SEQUENCE_SUFFIXES,
+    TEMPERATURE_SEQUENCE_FILETYPE,
+    TEMPERATURE_SEQUENCE_SUFFIX,
+)
+
 
 def normalize_video_path(value: str) -> Path | None:
     if not value:
@@ -58,17 +65,21 @@ def normalize_analysis_path(value: str, kind: str) -> Path | None:
     return path.with_suffix("." + kind)
 
 
-def normalize_seq_path(value: str) -> Path | None:
+def _normalize_sequence_path(value: str, suffix: str) -> Path | None:
     if not value:
         return None
     path = Path(value)
-    if not path.name or path.name.endswith((".", " ")):
-        raise ValueError("Use a .seq filename")
-    if path.suffix and path.suffix.lower() != ".seq":
-        raise ValueError("Use a .seq filename")
+    if not path.name or path.name.lower() == suffix or path.name.endswith((".", " ")):
+        raise ValueError(f"Use a {suffix} filename")
+    if path.suffix and path.suffix.lower() != suffix:
+        raise ValueError(f"Use a {suffix} filename")
     from .extraction import normalize_clip_name
-    normalize_clip_name(path.name)
-    return path if path.suffix else path.with_suffix(".seq")
+    normalize_clip_name(path.stem + ".seq")
+    return path if path.suffix else path.with_suffix(suffix)
+
+
+def normalize_seq_path(value: str) -> Path | None:
+    return _normalize_sequence_path(value, ".seq")
 
 
 class SelectionDialogs:
@@ -120,6 +131,14 @@ class SelectionDialogs:
         )
         return normalize_seq_path(value)
 
+    def choose_temperature_sequence_export(self, initial_dir: Path, suggested_name: str) -> Path | None:
+        value = self._run(
+            "file", "asksaveasfilename", title="Export cropped data",
+            initialdir=str(initial_dir), initialfile=suggested_name,
+            filetypes=[TEMPERATURE_SEQUENCE_FILETYPE], confirmoverwrite=False,
+        )
+        return _normalize_sequence_path(value, TEMPERATURE_SEQUENCE_SUFFIX)
+
     def choose_video_speed(self) -> int | None:
         return self._run("speed", "choose")
 
@@ -138,23 +157,23 @@ class SelectionDialogs:
         return Path(value) if value else None
 
     def choose_seq_open(self, initial_dir: Path) -> Path | None:
-        value = self._run("file", "askopenfilename", title="Open SEQ",
-                          initialdir=str(initial_dir), filetypes=[("FLIR SEQ", "*.seq")])
+        value = self._run("file", "askopenfilename", title="Open sequence",
+                          initialdir=str(initial_dir), filetypes=SEQUENCE_FILETYPES)
         if not value:
             return None
         path = Path(value)
-        if path.suffix.lower() != ".seq":
-            raise ValueError("Use a .seq file")
+        if path.suffix.lower() not in SEQUENCE_SUFFIXES:
+            raise ValueError("Use a .seq or .tseq file")
         return path
 
     def choose_unsaved_action(self, message: str) -> str:
-        answer = self._run("message", "askyesnocancel", title="Open another SEQ",
-                           message=message, detail="Yes: Save and open    No: Discard and open    Cancel: Keep current SEQ")
+        answer = self._run("message", "askyesnocancel", title="Open another sequence",
+                           message=message, detail="Yes: Save and open    No: Discard and open    Cancel: Keep current sequence")
         return "cancel" if answer is None else "save" if answer else "discard"
 
     def choose_color_draft_action(self, message: str) -> str:
         answer = self._run('message', 'askyesnocancel', title='Unapplied temperature limits',
-                           message=message, detail='Yes: Apply limits    No: Discard edits    Cancel: Keep current SEQ')
+                           message=message, detail='Yes: Apply limits    No: Discard edits    Cancel: Keep current sequence')
         return 'cancel' if answer is None else 'apply' if answer else 'discard'
 
     def choose_analysis_export(self, kind: str, initial_dir: Path, suggested_name: str) -> Path | None:

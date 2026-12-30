@@ -6,13 +6,13 @@ A local tool for inspecting FLIR ResearchIR FFF `.seq` infrared recordings, view
 
 The tool does not load an entire SEQ recording into memory. You can select a working time range from a long recording, compare temperatures within regions, and export data for further analysis.
 
-[Download the Windows portable package](https://github.com/hbn2333/flir-seq-tool/releases/tag/portable-preview-2026.11.14) · [Quick start](#quick-start) · [Install from source](#install-from-source) · [Changelog](CHANGELOG.md)
+[Install Studio V2 from source](#install-from-source) · [Quick start](#quick-start) · [Windows portable preview 2026.11.14](https://github.com/hbn2333/flir-seq-tool/releases/tag/portable-preview-2026.11.14) · [Changelog](CHANGELOG.md)
 
 ## Preview
 
-![Process: large thermal image on the left, processing controls on the right, and frame sliders below](docs/images/process-overview.png)
+![Studio V2 Process page with a thermal image and frame sliders on the left and grouped controls on the right](docs/images/studio-v2-process.png)
 
-*The current Process page. Browse the temperature field on the left; select the frame range, edit rotation and cropping, and export on the right. The top controls switch between fixed and per-frame color scales. The interface screenshots in this guide were saved directly from the current application's canvas while reading a real SEQ recording. They exclude operating-system window borders.*
+**Studio V2** scales button text, input fields and chart labels together as you resize the window or change display scaling. Process groups frame range, view and export controls in the sidebar. Measure places the mean, minimum, maximum and range next to the thermal image and keeps legends clear of the curves.
 
 <details>
 <summary>View an example MP4 export</summary>
@@ -35,12 +35,12 @@ The `t` value at the upper left comes from the source SEQ frame timestamps, with
 - Inspect the current frame's mean, minimum, maximum, temperature range, standard deviation, temperature distribution, and horizontal or vertical profiles.
 - Calculate ROI temperature and within-ROI temperature-range curves over time.
 - Calculate row-mean temperatures $T(z,t)$ along ROI height, with separate millimeter calibration for each ROI, a heated edge at the top or bottom, and optional low/middle/high zones.
-- Switch recordings in the same window with `Open SEQ`.
+- Open `.seq` and `.tseq` files in the same window with `Open sequence`.
 - Export CSV, PNG, presentation MP4 videos, and native SEQ subsets with matching view-configuration files.
 
 Individual measurement points, an experimental heating-start time origin, and time alignment with external sensors are not currently supported.
 
-This guide covers the 2026.11.14 portable preview, including height analysis, switching recordings in one window, the new color-scale modes, and the large-image Process layout.
+This guide covers Studio V2 on the `main` branch. Figures 1–7 below show the 2026.11.14 portable preview, which uses the earlier layout and opens native SEQ files only. [Install from source](#install-from-source) for the new interface and `.tseq` support.
 
 ## Environment and installation
 
@@ -125,11 +125,11 @@ Recommended workflow:
 1. **Process**: select a time range → `Confirm range` → rotate and crop → `Apply`.
 2. **Measure**: add ROIs → inspect the current frame → switch to `Frame curves` → `Calculate`. For comparisons along height, use [Height analysis](#height-profiles-and-zones).
 3. **Save the configuration**: `Save setup` saves the working range, transform, and ROIs.
-4. **Export results**: use `Export CSV` / `Export PNG`. To save a time subset as a separate SEQ, return to Process and use `Export sub-SEQ`.
+4. **Export results**: use `Export CSV` / `Export PNG`. To save a standalone cropped temperature sequence, return to Process and use `Export cropped data`.
 
 A window of at least 1000×800 pixels at 100 DPI is recommended. Press **F1** for full details of long names, paths, and error messages.
 
-`Open SEQ` at the top opens another recording in the same window. If settings are unsaved, you can save before opening, discard them, or cancel. Saving through this prompt always uses the Process candidate range and includes the transform and all ROI settings, but no calculated results. A failed open preserves the previous session. Finish any background task, transform draft, or ROI-drawing operation before switching recordings.
+`Open sequence` at the top opens a `.seq` or `.tseq` file in the same window. If settings are unsaved, you can save before opening, discard them, or cancel. Saving through this prompt always uses the Process candidate range and includes the transform and all ROI settings, but no calculated results. A failed open preserves the previous session. Finish any background task, transform draft, or ROI-drawing operation before switching recordings.
 
 ## Process: frame ranges and image preparation
 
@@ -160,7 +160,7 @@ The color-scale controls at the top are shared by Process and Measure. They only
 
 A new session without a companion configuration or explicit scale defaults to automatic fixed mode. The scan uses **the entire image after the applied rotation and crop**, excluding NaN, Inf, and invalid background. It does not trim extremes by percentile and is independent of ROI positions and checkboxes. The initial scan covers the whole recording. After `Confirm range`, `Reset full`, or applying a new transform, it covers the corresponding range and transform. Moving only the candidate-range slider or browsing frames does not restart the scan.
 
-Scanning proceeds frame by frame with progress feedback; you can still browse frames and switch pages. Until it finishes, the display uses a temporary range from the current frame and shows `temporary`. This is not a completed fixed scale for the full range. Start heavy tasks such as `Calculate`, native SEQ export, MP4 export, and full-data CSV export after the scan finishes. Current-frame PNG export remains available and marks the temporary scale. `Cancel` beside the scale controls cancels the scan; click `Auto range` to retry. Cancellation waits for the current frame read to finish.
+Scanning proceeds frame by frame with progress feedback. You can still browse frames and switch pages. Until the scan finishes, the display uses a temporary range from the current frame. Start heavy tasks such as `Calculate`, native SEQ export, MP4 export, and full-data CSV export after the scan finishes. Current-frame PNG export remains available and marks the temporary scale. Click `Cancel` beside the scale controls to stop after the current frame read finishes. Click `Auto range` to retry.
 
 Text in the Min/Max fields is a draft. **Enter and loss of focus do not apply it; click Apply beside the color-scale controls.** Finishing a scan or changing frames does not overwrite the draft. Switching to `Per frame` retains the fixed limits and their draft; returning to `Fixed` restores them. `Auto range` discards the draft and restores the automatic policy. Saved configurations contain applied settings only. Before switching recordings, the program prompts you to handle unapplied inputs.
 
@@ -260,6 +260,7 @@ Height-analysis time curves share zero at the actual timestamp of the confirmed 
 | `Export CSV` / `Export PNG` | Data or image for the active analysis subview | First choose Distribution, Profile, or Frame curves. |
 | `Export full height CSV` | Every ROI, confirmed frame, and height row | Independent of ROI checkboxes and Enable zones; calculate height data first. |
 | `Export zones CSV` | Three zone means and A−B for every ROI with zones enabled | Independent of plot checkboxes; unavailable if no ROI has zones enabled. |
+| `Export cropped data` | Applied rotation and crop as temperature matrices for the selected interval | One standalone `.tseq` file for further measurement |
 | `Export sub-SEQ` | Original frames for the selected interval, plus a matching view configuration | Rotation and cropping are not written into SEQ pixels. |
 | `Export MP4` | Thermal images, color bar, relative time, and playback speed for the confirmed range | Uses the applied transform; intended for presentation. |
 
@@ -292,9 +293,15 @@ Both tables include source identity, rotation/crop parameters, ROI coordinates, 
 
 Height CSV export reads and writes in background batches, with progress and cancellation. The destination is replaced only after validation; failure or cancellation preserves an existing file. Long sequences and tall ROIs can produce large CSVs, so allow enough output space. Height analysis currently exports data; the separate PNG exports for `Current frame` / `Frame curves` remain available.
 
+### Cropped temperature sequences
+
+Select the frame range in Process and apply the rotation and crop. Click `Export cropped data`, choose the `.tseq` file location, review the frame range and output dimensions, and click `Confirm export`. You can cancel while frames are being written.
+
+A `.tseq` file stores each cropped frame losslessly as 32-bit floating-point Celsius values, alongside timestamps, source-frame mapping, color-scale settings, and ROIs. You can move it on its own and use `Open sequence` to browse, make further adjustments, measure, or export results and MP4. File size depends on the frame count, crop dimensions, and how well the temperature values compress.
+
 ### Native SEQ subsets
 
-Click `Export sub-SEQ` → choose a directory and filename → review the summary → click the blue `Confirm export`. Blue means final confirmation is pending, not that extraction has started. Cancelling or changing inputs returns the button to its default state. A missing filename extension is completed with `.seq`. Cancelling Save As does not start an export.
+Click `Export sub-SEQ` → choose a directory and filename → review the summary → click `Confirm export`. Extraction starts after that final confirmation. Cancelling or changing inputs returns the button to its default state. A missing filename extension is completed with `.seq`. Cancelling Save As does not start an export.
 
 For example, choosing `trial_A.seq` creates these files together:
 

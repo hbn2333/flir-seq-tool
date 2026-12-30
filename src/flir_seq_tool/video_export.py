@@ -76,7 +76,7 @@ def assert_request_current(request):
     assert_snapshot(request.target_path, request.target_snapshot)
     stat = request.source_path.stat()
     if (stat.st_size, stat.st_mtime_ns) != (request.source.size_bytes, request.source.modified_time_ns):
-        raise RuntimeError("Source SEQ changed during MP4 export")
+        raise RuntimeError("Source sequence changed during MP4 export")
 
 
 def publish_video(request, partial):
@@ -106,7 +106,7 @@ def send_control(messages, event, cancel):
 
 def _video_worker(request, messages, commands, cancel, gate, publishing, publish_lock):
     # Heavy imports and SDK initialization belong to the isolated worker.
-    from .reader import ScienceFileReader
+    from .reader import open_temperature_reader
     from .frame_transformer import FrameTransformer
     from .selection import validate_source_identity
     from .video_encoder import VideoCancelled, VideoEncoder, check_cancel, discover_encoder, validate_video
@@ -136,7 +136,7 @@ def _video_worker(request, messages, commands, cancel, gate, publishing, publish
         check_cancel(cancel)
         executable = discover_encoder()
         assert_request_current(request)
-        with ScienceFileReader(request.source_path) as reader:
+        with open_temperature_reader(request.source_path) as reader:
             validate_source_identity(request.source, _reader_identity(reader))
             timestamps = []
             count = request.end_frame - request.start_frame + 1

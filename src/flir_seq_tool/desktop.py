@@ -3,6 +3,8 @@
 from pathlib import Path
 import sys
 
+from .sequence_paths import SEQUENCE_FILETYPES, SEQUENCE_SUFFIXES
+
 
 def choose_seq():
     import tkinter as tk
@@ -10,8 +12,8 @@ def choose_seq():
     root = tk.Tk()
     root.withdraw()
     try:
-        value = filedialog.askopenfilename(parent=root, title='Open FLIR SEQ',
-            filetypes=[('FLIR SEQ', '*.seq')])
+        value = filedialog.askopenfilename(parent=root, title='Open sequence',
+            filetypes=SEQUENCE_FILETYPES)
         return Path(value) if value else None
     finally:
         root.destroy()
@@ -24,7 +26,7 @@ def launch_desktop(args=None, *, choose=None, run=None):
         if selected is None:
             return 0
         args = ['view', str(selected)]
-    elif len(args) == 1 and Path(args[0]).suffix.lower() == '.seq':
+    elif len(args) == 1 and Path(args[0]).suffix.lower() in SEQUENCE_SUFFIXES:
         args = ['view', args[0]]
     if run is None:
         from .cli import main

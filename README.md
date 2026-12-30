@@ -6,13 +6,13 @@
 
 本工具不将整个 SEQ 载入内存，适合对较长序列选择时间范围、比较区域温度，并导出数据供后续分析。
 
-[下载 Windows 便携版](https://github.com/hbn2333/flir-seq-tool/releases/tag/portable-preview-2026.11.14) · [快速开始](#快速开始) · [源码安装](#从源码安装) · [版本变更](CHANGELOG.md)
+[安装 Studio V2 源码版](#从源码安装) · [快速开始](#快速开始) · [Windows 便携版 2026.11.14](https://github.com/hbn2333/flir-seq-tool/releases/tag/portable-preview-2026.11.14) · [版本变更](CHANGELOG.md)
 
 ## 效果预览
 
-![Process：左侧大云图、右侧处理控件及图下帧滑块](docs/images/process-overview.png)
+![Studio V2 的 Process 页面，左侧显示热图与帧滑块，右侧按用途分组显示操作控件](docs/images/studio-v2-process.png)
 
-*当前 Process 界面。左侧浏览温度场，右侧选择帧范围、编辑旋转裁剪并导出；顶部可切换固定或逐帧温标。本文操作截图由当前程序读取真实 SEQ 后直接导出界面画布，不含操作系统窗口边框。*
+**Studio V2** 会根据窗口宽高和系统显示比例调整按钮、输入框与图表字号。Process 右侧按帧范围、视图设置和导出分组。Measure 把均温、最低温、最高温和温差放在热图旁，图例移到曲线外。
 
 <details>
 <summary>查看 MP4 导出示例</summary>
@@ -35,12 +35,12 @@
 - 查看当前帧均值、最小值、最大值、温差、标准差、温度分布和横纵剖面。
 - 计算 ROI 随时间变化的温度与温差曲线。
 - 沿 ROI 高度计算逐行均温 $T(z,t)$，支持独立毫米标定、上下受热方向，以及可选低／中／高分区。
-- 在同一窗口使用 `Open SEQ` 切换文件。
+- 在同一窗口使用 `Open sequence` 切换 `.seq` 或 `.tseq` 文件。
 - 导出 CSV、PNG、MP4 展示视频，以及带同名视图配置的原生子 SEQ。
 
 暂不支持独立测温点、实验加热零点设置或外部传感器时间对齐。
 
-本页对应 2026.11.14 便携预览版，已包含高度分析、同窗口切源、新温标模式与 Process 大图布局。
+本文介绍 `main` 分支的 Studio V2。下方图 1～7 来自 2026.11.14 便携预览版，该版仍使用旧布局，仅支持打开原生 SEQ。要使用新版界面和 `.tseq` 功能，请[从源码安装](#从源码安装)。
 
 ## 环境与安装
 
@@ -125,11 +125,11 @@ NumPy、SciPy 和 Matplotlib 由项目依赖声明安装；官方 SDK 需单独�
 1. **Process**：选时间范围 → Confirm range → 旋转裁剪 → Apply。
 2. **Measure**：添加 ROI → 检查当前帧 → 切到 Frame curves → Calculate 生成帧曲线；沿高度比较使用 [Height analysis](#高度剖面与分区)。
 3. **保存配置**：Save setup 保存工作范围、变换和 ROI。
-4. **导出结果**：Export CSV / Export PNG；如需另存时间切片，回 Process 使用 Export sub-SEQ。
+4. **导出结果**：Export CSV / Export PNG。要把裁剪后的温度序列独立保存，回 Process 使用 `Export cropped data`。
 
 建议窗口至少为 1000×800（100 DPI）。长名称、路径和错误信息可按 **F1** 查看完整详情。
 
-顶部 `Open SEQ` 可以在原窗口打开其他文件。有未保存设置时可保存后打开、放弃或取消；这里的保存统一使用 Process 候选范围，并保存变换及全部 ROI 设置，不保存计算结果。打开失败会保留原会话。后台任务、变换草稿或正在画 ROI 时需先结束当前操作。
+顶部 `Open sequence` 可以在原窗口打开 `.seq` 或 `.tseq` 文件。有未保存设置时可保存后打开、放弃或取消；这里的保存统一使用 Process 候选范围，并保存变换及全部 ROI 设置，不保存计算结果。打开失败会保留原会话。后台任务、变换草稿或正在画 ROI 时需先结束当前操作。
 
 ## Process：范围与图像修整
 
@@ -160,7 +160,7 @@ Process 采用左侧大云图、右侧操作面板；帧与候选范围滑块位
 
 没有配套配置和显式温标的新会话默认自动固定。统计使用**已应用旋转裁剪后的整幅图像**，排除 NaN、Inf 和无效背景；不按百分位裁掉极值，也不受 ROI 位置和勾选影响。初始扫描覆盖完整文件，Confirm range、Reset full 或应用新变换后改为对应范围；仅拖动候选范围或浏览帧不会重复扫描。
 
-扫描逐帧进行并显示进度，期间仍可浏览和切换页面。完成前使用当前帧的临时范围，状态显示 `temporary`，不能将它当作已经完成的全段固定结果。扫描期间暂缓 Calculate、原生 SEQ、MP4 和全量 CSV 等重任务；当前帧 PNG 仍可导出，并标明临时温标。温标旁的 `Cancel` 取消扫描，之后点击 `Auto range` 重试；取消需等待当前帧读取结束。
+扫描逐帧进行并显示进度，期间仍可浏览和切换页面。扫描完成前，当前帧提供临时显示范围。扫描期间暂缓 Calculate、原生 SEQ、MP4 和全量 CSV 等重任务，当前帧 PNG 仍可导出并标明临时温标。点击温标旁的 `Cancel` 可在当前帧读取结束后取消扫描，之后点击 `Auto range` 重试。
 
 Min/Max 输入中的文字是草稿，**Enter 或失焦不会应用，需点击温标旁的 Apply**。扫描完成或切帧不会覆盖草稿。切换 Per frame 会保留固定范围及草稿，回 Fixed 后恢复；Auto range 会放弃草稿并恢复自动策略。保存配置只保存已应用设置，切换文件前会提示处理未应用输入。
 
@@ -260,6 +260,7 @@ A/B 用于选择做差的两个高度区间。例如 A 选 Low、B 选 High，�
 | Export CSV / PNG        | 当前分析子视图对应的数据或图像              | 先切到需要导出的 Distribution、Profile 或 Frame curves |
 | Export full height CSV | 全部 ROI、全部已确认帧、全部高度行           | 不受 ROI 勾选和 Enable zones 影响；先完成高度 Calculate |
 | Export zones CSV       | 全部已启用分区 ROI 的三段均温与 A−B         | 不受图形勾选影响；无启用分区时不可导出                  |
+| Export cropped data     | 所选时间段内实际旋转、裁剪后的温度矩阵      | `.tseq` 单文件，可独立打开并继续测量                   |
 | Export sub-SEQ          | 所选时间段的原始帧及同名视图配置            | 不把旋转裁剪结果写入 SEQ 像素                          |
 | Export MP4              | 已确认范围的热图、色条、相对时间及倍率      | 使用已应用变换；仅用于展示                             |
 
@@ -292,9 +293,15 @@ A/B 用于选择做差的两个高度区间。例如 A 选 Low、B 选 High，�
 
 高度 CSV 在后台逐批读写，显示进度并可取消；验证通过后才替换目标，失败或取消保留旧文件。长序列和高 ROI 会产生较大的 CSV，请为输出预留空间。高度模式目前提供数据导出，原 `Current frame` / `Frame curves` 的独立 PNG 导出继续保留。
 
+### 裁剪温度序列
+
+在 Process 页选择帧范围，点击 Apply 应用旋转裁剪，再点击 `Export cropped data`。选择 `.tseq` 的保存位置，核对帧范围、裁剪尺寸和覆盖提示后点击 `Confirm export`。写入在后台进行，可用 `Cancel export` 取消。
+
+`.tseq` 逐帧无损压缩保存裁剪后的 32 位浮点摄氏温度，并内嵌时间戳、源帧映射、温标和 ROI 设置。可单独移动文件并用 `Open sequence` 打开，继续浏览、调整、测量、导出结果或制作 MP4。打开时使用文件存储的像素尺寸和局部帧编号，原帧号仍可通过来源记录追溯。导出大小取决于帧数、裁剪尺寸和温度数据的压缩率。
+
 ### 原生子 SEQ
 
-点击 `Export sub-SEQ` → 选择目录与文件名 → 核对摘要 → 点击蓝色 `Confirm export`。蓝色表示等待最终确认，尚未开始提取；取消或更改输入后恢复默认状态。文件名未填扩展名时补充 `.seq`。取消另存为不会启动导出。
+点击 `Export sub-SEQ` → 选择目录与文件名 → 核对摘要 → 点击 `Confirm export`。程序在最终确认后开始提取。取消或更改输入后按钮恢复默认状态。文件名未填扩展名时补充 `.seq`。取消另存为不会启动导出。
 
 例如选择 `trial_A.seq`，会在同一目录生成：
 

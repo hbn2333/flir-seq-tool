@@ -30,7 +30,7 @@ def build_parser() -> argparse.ArgumentParser:
         dest="output_json",
         help="write machine-readable JSON to stdout",
     )
-    view_parser = subparsers.add_parser("view", help="interactively view a SEQ file")
+    view_parser = subparsers.add_parser("view", help="interactively view a .seq or .tseq file")
     view_parser.add_argument("input", type=Path)
     view_parser.add_argument("--frame", type=int, default=None, help="initial source frame index (default: restored range start)")
     view_parser.add_argument("--vmin", type=float, help="fixed color scale minimum (Celsius)")

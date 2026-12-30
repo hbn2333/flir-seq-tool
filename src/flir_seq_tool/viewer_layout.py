@@ -7,15 +7,15 @@ from matplotlib.widgets import TextBox
 from matplotlib.transforms import Bbox
 
 
-NAV_RECTS = {"process": (0.08, 0.955, 0.13, 0.032), "measure": (0.22, 0.955, 0.13, 0.032),
-             "open": (0.82, 0.955, 0.13, 0.032)}
+NAV_RECTS = {"process": (.200, .948, .105, .040), "measure": (.311, .948, .108, .040),
+             "open": (.824, .948, .154, .040)}
 MEASURE_IMAGE_RECT = (0.075, 0.62, 0.46, 0.19)
 MEASURE_COLORBAR_RECT = (0.55, 0.62, 0.018, 0.19)
-MEASURE_CURRENT_RECT = (0.15, 0.535, 0.48, 0.025)
-MEASURE_RESULT_RECT = (0.12, 0.25, 0.76, 0.155)
-MEASURE_CURVE_TEMP_RECT = (0.12, 0.320, 0.76, 0.085)
-MEASURE_CURVE_DELTA_RECT = (0.12, 0.25, 0.76, 0.055)
-PROCESS_IMAGE_RECT = (.075, .22, .585, .58)
+MEASURE_CURRENT_RECT = (.145, .526, .43, .025)
+MEASURE_RESULT_RECT = (.09, .26, .82, .125)
+MEASURE_CURVE_TEMP_RECT = (.09, .322, .82, .062)
+MEASURE_CURVE_DELTA_RECT = (.09, .26, .82, .045)
+PROCESS_IMAGE_RECT = (.075, .245, .577, .551)
 
 
 def process_colorbar_locator(image_axes):
@@ -27,54 +27,70 @@ def process_colorbar_locator(image_axes):
         return Bbox.from_bounds(box.x1 + .012, box.y0, .014, box.height)
     return locate
 
+
+def measure_image_locator(axes, _renderer):
+    """Leave the left column of the measurement pane available for ROI readings."""
+    pane = axes.get_position(original=True)
+    return Bbox.from_extents(.26, pane.y0, pane.x1, pane.y1)
+
+
+def measure_colorbar_locator(image_axes):
+    def locate(_axes, renderer):
+        image_axes.apply_aspect(measure_image_locator(image_axes, renderer))
+        box = image_axes.get_position()
+        x, _, width, _ = MEASURE_COLORBAR_RECT
+        return Bbox.from_bounds(x, box.y0, width, box.height)
+    return locate
+
 # Shared controls; page integration positions the surrounding page regions.
 COLOR_SCALE_RECTS = {
-    "fixed": (.06, .895, .09, .035),
-    "per_frame": (.16, .895, .11, .035),
-    "minimum": (.28, .895, .17, .035),
-    "maximum": (.46, .895, .17, .035),
-    "apply": (.64, .895, .09, .035),
-    "auto": (.74, .895, .13, .035),
-    "cancel": (.88, .895, .08, .035),
+    "fixed": (.099, .89, .070, .035),
+    "per_frame": (.175, .89, .085, .035),
+    "minimum": (.323, .89, .16, .035),
+    "maximum": (.550, .89, .16, .035),
+    "apply": (.724, .89, .065, .035),
+    "auto": (.796, .89, .092, .035),
+    "cancel": (.895, .89, .083, .035),
 }
 
 
 NORMAL_RECTS = {
-    "current": (.15, .135, .50, .025),
-    "range": (.15, .095, .50, .025),
-    "start": (.78, .77, .08, .035),
-    "end": (.88, .77, .08, .035),
-    "confirm": (.78, .715, .18, .035),
-    "reset": (.78, .67, .18, .035),
-    "save": (.78, .625, .18, .035),
-    "load": (.78, .58, .18, .035),
-    "edit": (.78, .535, .18, .035),
-    "export": (.78, .48, .18, .035),
-    "video": (.78, .435, .18, .035),
-    "cancel": (.78, .39, .18, .035),
+    "current": (.145, .140, .474, .025),
+    "range": (.145, .103, .474, .025),
+    "start": (.770, .748, .093, .035),
+    "end": (.875, .748, .093, .035),
+    "confirm": (.770, .699, .198, .037),
+    "reset": (.770, .654, .198, .035),
+    "edit": (.770, .550, .198, .035),
+    "save": (.770, .505, .198, .035),
+    "load": (.770, .460, .198, .035),
+    "temperature_export": (.770, .356, .198, .035),
+    "export": (.770, .311, .198, .035),
+    "video": (.770, .266, .198, .035),
+    "cancel": (.770, .221, .198, .035),
 }
 EDITOR_RECTS = {
-    "angle_slider": (.78, .775, .13, .025),
-    "angle_box": (.78, .70, .18, .035),
-    "quick": tuple((x, y, .08, .035) for y in (.645, .60) for x in (.78, .88)),
-    "crop": tuple((x, y, .08, .035) for y in (.525, .455) for x in (.78, .88)),
-    "actions": tuple((.78, y, .18, .035) for y in (.40, .355, .31, .265)),
+    "angle_slider": (.773, .743, .135, .025),
+    "angle_box": (.770, .679, .198, .035),
+    "quick": tuple((x, y, .093, .035) for y in (.630, .585) for x in (.770, .875)),
+    "crop": tuple((x, y, .093, .035) for y in (.459, .39) for x in (.770, .875)),
+    "actions": tuple((.770, y, .198, .035) for y in (.34, .295, .25, .205)),
 }
 # All information is top-aligned: multi-line text grows into its own region.
 TEXT_POSITIONS = {
-    "color_scale": (.08, .880),
+    "color_scale": (.022, .884),
     "export": (.15, .235),
     "progress": (.15, .145),
-    "editor_status": (.78, .24),
-    "editor_error": (.78, .20),
+    "editor_status": (.770, .184),
+    "editor_error": (.770, .147),
     "transform": (.15, .125),
     "timeline": (.15, .102),
     "message": (.15, .052),
 }
 PROCESS_TEXT_POSITIONS = {
-    "transform": (.08, .063), "timeline": (.08, .039),
-    "message": (.78, .15), "progress": (.78, .275),
-    "export": (.78, .37),
+    "transform": (.035, .078), "timeline": (.035, .055),
+    "message": (.770, .073), "progress": (.770, .107),
+    "export": (.770, .207),
 }
 
 

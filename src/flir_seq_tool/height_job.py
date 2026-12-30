@@ -10,10 +10,10 @@ from .height_store import HeightResultStore
 from .measurement_job import (AnalysisCancelled, AnalysisOutcome, AnalysisProgress,
                               validate_reader_identity)
 from .measurement_stats import summarize
-from .reader import ScienceFileReader
+from .reader import open_temperature_reader
 
 
-def run_height_analysis(request, *, reader_factory=ScienceFileReader, cancel_event,
+def run_height_analysis(request, *, reader_factory=open_temperature_reader, cancel_event,
                         progress, temp_root=None):
     store = None
     current_source_frame = request.source_start
@@ -91,7 +91,7 @@ def run_height_analysis(request, *, reader_factory=ScienceFileReader, cancel_eve
 
 
 class HeightAnalysisJob:
-    def __init__(self, request, *, reader_factory=ScienceFileReader, temp_root=None):
+    def __init__(self, request, *, reader_factory=open_temperature_reader, temp_root=None):
         self.request = request
         self.progress = AnalysisProgress()
         self._cancel = threading.Event()

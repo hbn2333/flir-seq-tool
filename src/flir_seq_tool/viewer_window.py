@@ -10,6 +10,24 @@ from .file_safety import TargetSnapshot
 from .selection_dialogs import SelectionDialogs
 
 
+def _size_for_display(figure):
+    """Start within the available desktop, allowing room for the toolbar and frame."""
+    window = getattr(figure.canvas.manager, 'window', None)
+    if hasattr(window, 'winfo_screenwidth'):  # Tk reports device pixels on Windows.
+        ratio = window.winfo_fpixels('1i') / 96
+        width = window.winfo_screenwidth() / ratio
+        height = window.winfo_screenheight() / ratio
+    elif hasattr(window, 'screen') and window.screen() is not None:  # Qt logical pixels.
+        area = window.screen().availableGeometry()
+        width, height = area.width(), area.height()
+    else:
+        return
+    width = min(1920, width * .94)
+    height = min(1200, height - 128)
+    dpi = figure.dpi / figure.canvas.device_pixel_ratio
+    figure.set_size_inches(max(1, width) / dpi, max(1, height) / dpi)
+
+
 class UIResources:
     """A build boundary also catches callbacks registered before a build fails."""
 
@@ -145,8 +163,8 @@ class _OwnedSession:
 class ViewerWindow:
     def __init__(self, *, reader_factory=None, builder=None, dialogs=None, session_factory=None):
         from .viewer import ViewerSession, build_viewer
-        from .reader import ScienceFileReader
-        self.reader_factory = reader_factory or ScienceFileReader
+        from .reader import open_temperature_reader
+        self.reader_factory = reader_factory or open_temperature_reader
         self.builder = builder or build_viewer
         self.session_factory = session_factory or ViewerSession
         self.dialogs = dialogs
@@ -205,7 +223,8 @@ class ViewerWindow:
             raise RuntimeError("Viewer window is already open")
         self.candidate = self._prepare(path, initial_frame=initial_frame, vmin=vmin, vmax=vmax)
         try:
-            self.figure = plt.figure(figsize=(12, 10))
+            self.figure = plt.figure(figsize=(14.4, 9.4))
+            _size_for_display(self.figure)
             if self.dialogs is None:
                 self.dialogs = SelectionDialogs(getattr(self.figure.canvas.manager, "window", None))
             ui = self._install(self.candidate)
@@ -256,7 +275,7 @@ class ViewerWindow:
             state = old.session.color_scale
             if state.draft_pending:
                 action = self.dialogs.choose_color_draft_action(
-                    'Min/Max temperature limits have unapplied edits. Apply them before opening another SEQ?')
+                    'Min/Max temperature limits have unapplied edits. Apply them before opening another sequence?')
                 if action == 'apply':
                     try:
                         state.apply_draft()
@@ -270,7 +289,7 @@ class ViewerWindow:
                     return False
             if old.session.has_unsaved_changes():
                 action = self.dialogs.choose_unsaved_action(
-                    "Current SEQ has unsaved changes. Save and open another file?\n"
+                    "Current sequence has unsaved changes. Save and open another file?\n"
                     "Save uses the Process candidate range as the next work range, plus the applied transform, "
                     "all ROI/height and applied display settings. Unapplied limits are not saved. "
                     "The confirmed range is not saved separately. "
@@ -300,7 +319,7 @@ class ViewerWindow:
                     self.candidate.close()
                 self.candidate = None
                 self.ui = self._install(old, local_frame=old_frame, page=old_page)
-                self._report(f"Open SEQ failed; restored previous view: {exc}")
+                self._report(f"Open sequence failed; restored previous view: {exc}")
                 return False
             old.close()
             return True
@@ -308,7 +327,7 @@ class ViewerWindow:
             if self.candidate is not None:
                 self.candidate.close()
                 self.candidate = None
-            self._report(f"Open SEQ failed: {exc}")
+            self._report(f"Open sequence failed\n{exc}")
             return False
         finally:
             self.opening = False

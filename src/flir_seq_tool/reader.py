@@ -9,6 +9,7 @@ import fnv
 import numpy as np
 
 from .models import ObjectParameterSnapshot, TemperatureFrame
+from .sequence_paths import TEMPERATURE_SEQUENCE_SUFFIX
 
 
 class ScienceFileReader:
@@ -108,3 +109,13 @@ class ScienceFileReader:
             timestamp=timestamp,
             temperature_c=temperature_c,
         )
+
+
+def open_temperature_reader(path: Path, *, seq_reader_factory=None):
+    """Create the reader for a native SEQ or a standalone cropped sequence."""
+    path = Path(path)
+    if path.suffix.lower() == TEMPERATURE_SEQUENCE_SUFFIX:
+        from .temperature_sequence import TemperatureSequenceReader
+
+        return TemperatureSequenceReader(path)
+    return (seq_reader_factory or ScienceFileReader)(path)

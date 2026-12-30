@@ -5,6 +5,7 @@ raw/
 SDK/
 picture/
 *.seq
+*.tseq
 
 # Python caches and local build/install outputs.
 __pycache__/
